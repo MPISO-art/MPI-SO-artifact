@@ -1,7 +1,8 @@
 # Supplementary Results
 
-The six application benchmarks report simulated time in SimGrid. The two-rank
-comparison reports wall-clock time under MPICH.
+[Quick Start](https://github.com/MPISO-art/MPI-SO-artifact#quick-start) | [Docker image](https://hub.docker.com/r/mpisoartifact/mpiso-artifact)
+
+SimGrid reports simulated time for the six applications. The two-rank MPICH comparison uses wall-clock time.
 
 | Experiment | Data | Unit |
 | --- | --- | --- |
@@ -11,23 +12,25 @@ comparison reports wall-clock time under MPICH.
 | [Native MPI comparison](dynamic-probe/) | [180 measurements](dynamic-probe/runs.tsv) and [12 comparisons](dynamic-probe/summary.tsv) with MPICH progress off and on | Seconds per run; milliseconds per round |
 | [Strategy use and code size](strategies/) | [Executed waits](strategies/waits.tsv) and [static LLVM instructions](strategies/ir-size.tsv) | Counts and percentages |
 
-For the RQ2 results reported in the paper, select `submission` in the `policy`
-column of the bandwidth contention table. The other two settings use the same
-31 completed configurations. [The Docker image](../README.md#packaged-reference-data)
-also provides the complete RQ1 tables and the RQ2 timeout record.
+Select `policy=submission` in the bandwidth contention table for the paper's RQ2 results. All three policies cover the same 31 completed configurations.
 
 ## Verification
 
-Run from the repository root with Python 3.10 or later. No simulation is needed.
+Recompute the summary statistics from the archived measurements without running simulations:
+
+```bash
+docker run --rm mpisoartifact/mpiso-artifact:v3 verify-data
+```
+
+<details>
+<summary>Verify a local checkout with Python 3.10 or later</summary>
+
+From the repository root:
 
 ```bash
 sha256sum --quiet -c SHA256SUMS
 python3 -B verify.py
-```
-
-The first command checks the distributed files. The second recomputes the
-statistics from the measurements. For example, to view the speedups by program:
-
-```bash
 column -t -s $'\t' results/link-contention/rq2-contention-three-geomeans.tsv
 ```
+
+</details>

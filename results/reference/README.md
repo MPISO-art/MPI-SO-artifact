@@ -1,10 +1,12 @@
 # Reference measurements
 
-The reference tables contain the measurements used for the paper. Running a new experiment writes to /results and leaves these tables unchanged.
+[Quick Start](https://github.com/MPISO-art/MPI-SO-artifact#quick-start) | [Docker image](https://hub.docker.com/r/mpisoartifact/mpiso-artifact)
 
-- paper-rq2-configurations.tsv lists the 31 completed configurations and the reported timeout for Congrad 2048 with 64 ranks.
-- suite-summary-rq2.tsv and suite-summary-rq2-comparisons.tsv contain individual observations. The five-run means, sample standard deviations and speedup ratios are in suite-summary-rq2-5run-means.tsv.
-- suite-summary-rq1-dynamic-5run-programs.tsv and suite-summary-rq1-dynamic-5run-windows.tsv describe the profiled programs and individual communication sites. The program averages weight each site by its number of executed requests.
-- suite-summary-pse-psa-coverage.tsv records coverage by repetition.
+- **RQ1.** [Program averages](suite-summary-rq1-dynamic-5run-programs.tsv) weight each [communication site](suite-summary-rq1-dynamic-5run-windows.tsv) by its executed requests. See [coverage by repetition](suite-summary-pse-psa-coverage.tsv).
+- **RQ2.** [Configurations](paper-rq2-configurations.tsv) include 31 completed cases and the Congrad 2048/64 timeout. The [five-run table](suite-summary-rq2-5run-means.tsv) reports means and sample standard deviations in simulated seconds. Speedup divides the Original mean by the variant mean. See [individual runs](suite-summary-rq2.tsv) and [comparisons](suite-summary-rq2-comparisons.tsv).
 
-The default RQ2 speedup divides the mean Original time by the mean time of the variant. The simulator reports these times in seconds.
+Check the archived tables and print the RQ1 summary:
+
+```bash
+docker run --rm mpisoartifact/mpiso-artifact:v3 reference
+```

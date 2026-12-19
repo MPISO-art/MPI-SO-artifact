@@ -1,8 +1,14 @@
 # Offline analysis times
 
-The [timing table](analysis-times.tsv) reports offline analysis times for six programs. Data Traffic S and W use separate inputs, giving seven inputs in total.
+[Quick Start](https://github.com/MPISO-art/MPI-SO-artifact#quick-start) | [Docker image](https://hub.docker.com/r/mpisoartifact/mpiso-artifact) | [Timing table](analysis-times.tsv)
 
-- Symbolic execution (SE): elapsed seconds from the original analysis log for each input. Data Traffic W reached the 28,800 s limit. The transformation retained the strategies found before the timeout.
-- Static analysis (SA): wall-clock milliseconds from five additional runs per input on the same server. Each run started with archived LLVM bitcode and included the SVF analysis, report generation and strategy extraction. The table gives the five measurements, their arithmetic mean and sample standard deviation.
+The six programs have seven analysis inputs, including Data Traffic S and W.
 
-The SA measurements exclude input compilation, symbolic execution, transformation, simulation and validation. All 35 reports and strategy files were byte-for-byte identical to their archived counterparts.
+- **Symbolic execution (SE).** The original logs show 18–335 s for five inputs and 3,995 s for Data Traffic S. Data Traffic W reached the 28,800 s limit and retained the strategies found so far.
+- **Static analysis (SA).** Mean times range from 138 to 625 ms. Five runs per input on the same server measured SVF analysis, reporting and strategy extraction from archived bitcode. All 35 runs reproduced the archived reports and strategies byte for byte.
+
+Check the archived records and recompute the SA means and sample standard deviations:
+
+```bash
+docker run --rm mpisoartifact/mpiso-artifact:v3 verify-data
+```
