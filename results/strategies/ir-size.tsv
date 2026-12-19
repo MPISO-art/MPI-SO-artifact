@@ -1,0 +1,8 @@
+analysis	before	after	growth_pct	functions_before	functions_after	conditional_br_or_switch_before	conditional_br_or_switch_after
+adept-stencil5-analysis-np4-size64-reps2	22844	24962	9.27	32	32	633	1059
+congrad-analysis-default	850	1274	49.88	5	5	37	124
+dt-S-analysis-sh-np12	4021	4588	14.10	28	28	126	239
+dt-W-analysis-sh-np32	4021	4469	11.14	28	28	126	216
+parallel-2d-heat-analysis-np9-12x12-steps5	1445	3197	121.25	1	1	77	441
+poisson-analysis-np4-n16	1145	1497	30.74	6	6	41	115
+prace-heat-analysis-np4-32x32-steps2	2044	2451	19.91	20	20	45	129

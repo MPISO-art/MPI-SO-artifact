@@ -1,199 +1,133 @@
 # MPI-SO Artifact
 
-This repository documents the experimental artifact for MPI-SO. The artifact
-is distributed as a prebuilt Docker image. This GitHub repository
-contains only this guide and the result figures.
+MPI-SO converts blocking MPI calls to nonblocking operations so that
+communication can overlap with independent computation.
 
-## Docker Image
+[Docker image](https://hub.docker.com/r/mpisoartifact/mpiso-artifact) |
+[Benchmark sources](benchmarks/) | [Paper results](results/reference/) |
+[Supplementary experiments](results/)
 
-Docker Hub: [mpisoartifact/mpiso-artifact](https://hub.docker.com/r/mpisoartifact/mpiso-artifact)
+## Quick Start
 
-```text
-Image:  mpisoartifact/mpiso-artifact:submission-v2
-Digest: sha256:852f81cfa60e6c93acfccc6fe442458c62a530ab6289ad37a55170f35f47b815
-```
-
-The image contains prebuilt MPI-SO, SVF, and SimGrid executables, their runtime
-libraries, the prebuilt benchmark variants and inputs needed for RQ2, and the
-complete reference RQ1/RQ2 tables. It contains no C/C++ implementation or
-benchmark source files.
-
-Pull the immutable image with:
-
-```bash
-docker pull mpisoartifact/mpiso-artifact@sha256:852f81cfa60e6c93acfccc6fe442458c62a530ab6289ad37a55170f35f47b815
-```
-
-All commands below use the readable `submission-v2` tag. The digest form may
-be substituted to pin the exact image.
-
-## Requirements
-
-- x86-64 Linux with Docker Engine;
-- 4 CPU threads, 8 GiB RAM, and a few GiB of free disk for the quick run;
-- 16 or more CPU threads, 32 GiB RAM, and at least 20 GiB of free disk for
-  selective or full runs;
-- no concurrent full artifact runs on the same host.
-
-The packaged toolchain uses Ubuntu 22.04, LLVM/Clang 15, and SimGrid 4.0. The
-reported evaluation used `smpi/host-speed=6.643Gf`; the runner uses the same
-value by default. Host load and processor performance affect wall-clock cost
-and can also perturb small SMPI measurements, so a rerun need not reproduce
-every last decimal from the reference server.
-
-Create a host result directory before running an experiment:
+Run PRACE Heat on a 1024 × 1024 grid with 16 ranks using the prebuilt
+benchmarks. On x86-64 Linux with Docker, paste this block into Bash.
+No checkout, local MPI installation or compilation is needed.
 
 ```bash
 mkdir -p results
+mpiso() {
+  docker run --rm --user "$(id -u):$(id -g)" --shm-size=1g \
+    -v "$PWD/results:/results" mpisoartifact/mpiso-artifact:v3 "$@"
+}
+mpiso run prace 1024x1024-steps100-np16 1
+latest=$(ls -dt results/run-prace-*/ | head -n 1)
+column -t -s $'\t' "$latest/summary-rq2.tsv" 2>/dev/null || cat "$latest/summary-rq2.tsv"
 ```
 
-The `--user` option used below keeps mounted result files owned by the current
-user rather than by root.
+The RQ2 table shows simulated execution times for Original, Petal, MPI-SO
+and Manual. A speedup above 1 means a shorter run than Original. This example
+runs once; the paper reports five repetitions.
 
-## Reference Validation
+The `mpiso` shortcut saves results under `./results/`. Use it in the same
+Bash session for the examples below. To inspect the [archived RQ1 and RQ2
+results](results/reference/) without running another simulation, use `mpiso reference`.
 
-Verify and summarize the complete published RQ1/RQ2 tables:
+## Running RQ2 with Prebuilt Benchmarks
 
-```bash
-docker run --rm \
-  mpisoartifact/mpiso-artifact:submission-v2 reference
-```
+Choose one command to rerun the SMPI simulations without analysis,
+compilation or RQ1 profiling.
 
-Check that the packaged MPI-SO, SVF, and SimGrid executables start correctly:
+| Goal | Command |
+| --- | --- |
+| List available configurations | `mpiso list` |
+| Run Poisson 1024 on 32 ranks once (4–8 min) | `mpiso quick` |
+| Run Poisson 1024 on 16 ranks five times | `mpiso run poisson n1024-np16 5` |
+| Run all six Adept configurations five times | `mpiso program adept 5` |
+| Run all 32 configurations five times (2–3 days) | `mpiso full` |
 
-```bash
-docker run --rm \
-  mpisoartifact/mpiso-artifact:submission-v2 health
-```
-
-These commands do not rerun an experiment.
-
-## Quick Run
-
-Run the Poisson `n=1024`, `NP=32` configuration once for Original, Petal,
-MPI-SO, and Manual:
+<details>
+<summary>View mean times, standard deviations and speedups</summary>
 
 ```bash
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -v "$PWD/results:/results" \
-  mpisoartifact/mpiso-artifact:submission-v2 quick
-```
-
-This formal configuration provides a short end-to-end demonstration with a
-clear MPI-SO improvement. It normally takes about four to eight minutes on a
-workstation. Because `quick` performs only one repetition, its measurements are
-illustrative rather than paper results. Results are written under
-`results/quick-<timestamp>/`.
-
-View the summary and individual samples in aligned columns:
-
-```bash
-latest=$(ls -dt results/quick-*/ | head -n 1)
+latest=$(ls -dt results/{quick,run,program,full}-*/ 2>/dev/null | head -n 1)
 column -t -s $'\t' "$latest/summary-rq2.tsv"
-column -t -s $'\t' "$latest/runs.tsv"
 ```
 
-## Selective Runs
+Individual measurements are in `runs.tsv`.
 
-List all packaged paper configurations and their variants:
+</details>
+
+The network setting defaults to the one used in the paper. See
+[bandwidth contention](results/link-contention/) for the other two settings.
+
+## Reproducing RQ1 and RQ2 from Benchmark Sources
+
+**Optional.** Use this workflow to regenerate the optimized programs and
+measure the overlapping windows. The PRACE Heat example takes a few minutes.
+**Allow several days for all 32 configurations**: the simulations alone can
+take two to three days, and symbolic execution for Data Traffic W can take
+another eight hours. See [runtime estimates](#requirements-and-runtime).
+
+The Docker image includes prebuilt MPI-SO and SVF tools. For each analysis
+input, `from-source` compiles the benchmark C code, runs static analysis
+and symbolic execution, and builds the SMPI executables. It reuses them
+across RQ2 configurations, then profiles one representative configuration
+per input for RQ1.
+
+| Goal | Command |
+| --- | --- |
+| Rebuild and run the quick start configuration once | `mpiso from-source prace` |
+| Run all six Adept configurations five times | `mpiso from-source adept 5 --full` |
+| Run all 32 configurations five times | `mpiso from-source all 5 --full` |
+
+For PRACE Heat, look for **8 communication calls and 9,600 instances** in
+the RQ1 table. MPI-SO exposes about 11 million instructions per window,
+compared with zero for Petal. The terminal also prints the RQ2 table.
+
+Programs: `adept`, `parallel`, `prace`, `congrad`, `poisson`, `dt-s`, `dt-w`.
+Congrad and Parallel Heat download two upstream files. For offline runs or
+local edits, see [benchmark inputs](benchmarks/#obtaining-the-inputs).
+
+<details>
+<summary>View the saved TSV files</summary>
 
 ```bash
-docker run --rm \
-  mpisoartifact/mpiso-artifact:submission-v2 list
+latest=$(ls -dt results/source-????????/ | head -n 1)
+column -t -s $'\t' "$latest/summary/suite-summary-rq1-dynamic-5run-programs.tsv"
+column -t -s $'\t' "$latest/summary/suite-summary-rq2-5run-means.tsv"
 ```
 
-Run every configuration of one benchmark. The final argument is the repeat
-count; this example runs each Adept configuration five times:
+</details>
 
-```bash
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -v "$PWD/results:/results" \
-  mpisoartifact/mpiso-artifact:submission-v2 program adept 5
-```
+## Native MPI Comparison
 
-Run one configuration five times:
+This [two-rank experiment](results/dynamic-probe/) measures wall-clock time
+under MPICH for blocking MPI, MPI-SO and a dynamic prototype that uses page
+protection and a communication thread. It requires six available logical CPUs
+and 4 KiB pages.
 
-```bash
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -v "$PWD/results:/results" \
-  mpisoartifact/mpiso-artifact:submission-v2 \
-  run poisson n1024-np16 5
-```
+| Goal | Command |
+| --- | --- |
+| Build from C and try all 12 settings | `mpiso from-source ping` |
+| Run five repetitions per variant and setting (180 measurements) | `mpiso from-source ping --measure` |
 
-After either selective command, inspect its newest result directory with:
+The command prints the comparison and saves `native/summary.tsv` under
+`results/ping-*/`. To reuse the archived LLVM modules, run `mpiso dynamic`.
 
-```bash
-latest=$(ls -dt results/program-*/ results/run-*/ 2>/dev/null | head -n 1)
-column -t -s $'\t' "$latest/summary-rq2.tsv"
-column -t -s $'\t' "$latest/runs.tsv"
-```
+## Requirements and Runtime
 
-Valid program names are `congrad`, `dt-s`, `dt-w`, `poisson`, `adept`,
-`parallel`, and `prace`. Use `list` for exact configuration names. Selective
-results are stored under `results/program-<program>-<timestamp>/` or
-`results/run-<program>-<configuration>-<timestamp>/`.
+The image includes Ubuntu 22.04, LLVM/Clang 15 and SimGrid 4.0
+(`smpi/host-speed=6.643Gf`). For a short run, allow 4 CPU threads, 8 GiB RAM
+and a few GiB of disk. For the full suite, we recommend 16 CPU threads,
+32 GiB RAM and at least 20 GiB of disk for replay, with extra space for
+bitcode and traces when rebuilding.
 
-## Full RQ2 Run
+Allow **two to three days** for a full RQ2 replay. SMPI simulates all ranks
+on the host, so wall time can far exceed the simulated time. Rebuilding
+from source adds the analysis and profiling stages.
 
-Run all 32 paper configurations with five repetitions:
-
-```bash
-docker run --rm \
-  --user "$(id -u):$(id -g)" \
-  -e RUN_TIMEOUT=21600 \
-  -e REPEATS=5 \
-  -v "$PWD/results:/results" \
-  mpisoartifact/mpiso-artifact:submission-v2 full
-```
-
-This launches 600 variant runs. Each individual variant has a six-hour
-wall-clock timeout. If a variant times out once, its later repetitions are
-skipped, while the timeout status and log are retained. In particular, the
-full command actually launches Original, Petal, and MPI-SO for Congrad
-2048/NP64; it does not pre-mark that configuration as timed out.
-
-Allow roughly two to three days on a workstation, and potentially longer on a
-slower or heavily loaded host. The completed reference-server RQ2 executions
-accounted for about 21 hours before Manual runs and the timed-out Congrad case;
-the latter can add up to 18 hours because its three variants are attempted
-separately. Full results are written under `results/full-<timestamp>/`.
-
-When the run finishes, view its aggregate and per-sample results with:
-
-```bash
-latest=$(ls -dt results/full-*/ | head -n 1)
-column -t -s $'\t' "$latest/summary-rq2.tsv"
-column -t -s $'\t' "$latest/runs.tsv"
-```
-
-Every dynamic run produces:
-
-- `runs.tsv`: status, simulated time, host wall time, output-equivalence result,
-  and log path for every executed sample;
-- `summary-rq2.tsv`: per-variant mean, standard deviation, valid-repeat count,
-  output validity, and speedup over Original;
-- raw logs and normalized application output for auditing failures or output
-  mismatches.
-
-The `column` command is part of `util-linux` on common Linux distributions. If
-it is unavailable, use `less -S "$latest/summary-rq2.tsv"` to inspect the TSV
-without wrapping long rows.
-
-The commands above reproduce the ordinary RQ2 executions. In the original
-evaluation workflow, the same transformed programs were subsequently compiled
-as profiling variants and run five times with one representative RQ2 runtime
-configuration per program. Those follow-on runs produced the dynamic window
-instruction counts and times reported for RQ1.
-
-### Approximate Runtime Budget
-
-The analysis was performed once per program and its generated executables were
-reused across runtime configurations. The Docker dynamic commands therefore
-rerun RQ2 simulation, not symbolic execution. The following measurements are
-from the final reference-server experiment and are planning estimates only.
+<details>
+<summary>Approximate wall times on the reference server</summary>
 
 | Program | MPI-SO symbolic execution | One SMPI variant run | Notes |
 | --- | ---: | ---: | --- |
@@ -205,18 +139,19 @@ from the final reference-server experiment and are planning estimates only.
 | Data Traffic S | about 1 h 7 min | less than 1 s | One runtime configuration |
 | Data Traffic W | 8 h timeout | less than 1 s | Strategies found before timeout are retained |
 
-The SMPI ranges are host wall time for one Original, Petal, or MPI-SO launch,
-not simulated application time. A complete configuration comprises three such
-launches, or four when a Manual variant is available, multiplied by the chosen
-repeat count.
+</details>
+
+Each SMPI launch has a six-hour limit. Both full runs attempt Congrad
+2048/64, which timed out in the paper. A timeout stops the remaining
+repetitions of the affected run and leaves the completed results on disk.
 
 ## Evaluation Results
 
 We evaluate six programs: Congrad, Data Traffic, Poisson, Adept Stencil,
 Parallel Heat, and PRACE Heat. Data Traffic contributes separate S and W
-configurations. Petal is the primary static-analysis baseline. Original is the
-unoptimized program used to calculate end-to-end speedup, while Manual denotes
-the original hand-written nonblocking implementation when available.
+configurations. Petal is our implementation of the static baseline using SVF.
+Original is the unoptimized program used to calculate end-to-end speedup, while
+Manual denotes the original hand-written nonblocking implementation when available.
 
 Each completed runtime configuration is simulated five times with SimGrid/SMPI.
 Speedup is the ratio of the Original mean time to the corresponding variant's
@@ -227,11 +162,10 @@ mean time. RQ1 values are weighted by the number of executed request instances.
 Each RQ1 row summarizes five profiling runs of one representative configuration
 drawn from the corresponding program's RQ2 runtime configurations.
 
-MPI-SO enlarges the effective computation window for all seven program and
-analysis configurations. The estimated Petal-to-MPI-SO window speedup ranges
-from 1.014x to 1.385x. PRACE Heat has zero-length Petal windows for the measured
-calls but nonzero windows under MPI-SO; its instruction ratio is therefore
-reported as a newly established window rather than a finite multiplier.
+The first table reports mean instructions per window. MPI-SO exposes more
+instructions than Petal in all seven configurations. For PRACE Heat, Petal's
+mean is zero, so the ratio is undefined. The second table reports times in
+microseconds. Estimated window speedups over Petal range from 1.014x to 1.385x.
 
 ![RQ1 instruction windows](fig/rq1-instruction-windows.png)
 
@@ -245,36 +179,34 @@ timeout. MPI-SO improves all 31 completed configurations over Original, with
 speedups from 1.017x to 6.430x, and outperforms Petal in 30 of them. Among the
 24 configurations with a Manual implementation, MPI-SO is faster in 16.
 
-MPI-SO's advantage over Petal follows from later completion points on explored
-paths. End-to-end performance also depends on request-completion overhead and
-communication progress. This explains the single Parallel Heat configuration
-where Petal is slightly faster. Manual grouped completion is particularly
-effective in PRACE Heat, whereas MPI-SO can outperform Manual when completing
-individual requests later avoids waiting for unrelated communication.
+Petal is slightly faster on the 2048 × 2048 Parallel Heat grid with 64 ranks.
+Manual is fastest in all six PRACE Heat configurations. It completes each
+halo exchange with one `MPI_Waitall`. MPI-SO waits for individual requests,
+which can defer some waits but adds overhead when requests complete together.
 
 ![RQ2 end-to-end performance](fig/rq2-end-to-end.png)
 
-## Packaged Reference Data
+## Benchmark Sources and Compilation
 
-The container includes the complete machine-readable tables used for the
-figures and summary above:
-
-- one row per RQ2 runtime configuration, including all five raw measurements;
-- program-level and communication-call-level RQ1 results;
-- the PSE/PSA strategy coverage audit;
-- the documented timeout status.
-
-The `reference` command verifies the expected row counts and validity fields.
-To extract the tables:
+Use the [benchmark guide](benchmarks/) to inspect inputs, compile with MPICH
+or run a modified source tree. These commands use the shortcut above:
 
 ```bash
-container=$(docker create mpisoartifact/mpiso-artifact:submission-v2)
-docker cp "$container:/opt/mpiso/reference-results" ./reference-results
-docker rm "$container"
+mpiso sources
+mpiso build-benchmarks              # Native builds of the four bundled programs
+mpiso build-benchmarks all          # Include Congrad and Parallel Heat
 ```
 
-The binary-only dynamic workflow reproduces RQ2 from prebuilt executables.
-Regenerating the follow-on RQ1 profiles is outside this package because it
-requires rebuilding profiling variants and retaining large per-instance traces;
-the complete call-level and program-level RQ1 evidence remains available
-through `reference-results`.
+## Running MPI-SO
+
+```bash
+mpiso tool --help
+mpiso analyze-ping                  # Transform the supplied Ping-Pong bitcode
+```
+
+## Packaged Reference Data
+
+[Paper tables](results/reference/) include individual runs, means, standard
+deviations and per-call windows. Supplementary data cover
+[analysis cost](results/analysis-times/), [strategy use and code size](results/strategies/),
+[bandwidth contention](results/link-contention/) and the [MPICH comparison](results/dynamic-probe/).

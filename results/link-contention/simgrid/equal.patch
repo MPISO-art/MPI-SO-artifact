@@ -1,0 +1,10 @@
+--- a/src/kernel/lmm/maxmin.cpp
++++ b/src/kernel/lmm/maxmin.cpp
+@@ -76,6 +76,7 @@
+     if (not double_positive(cnst.remaining_, cnst.dynamic_bound_ * sg_precision_workamount))
+       continue;
+     cnst.usage_ = 0;
++
+     for (Element& elem : cnst.enabled_element_set_) {
+       xbt_assert(elem.variable->sharing_penalty_ > 0.0);
+       elem.variable->value_ = 0.0;

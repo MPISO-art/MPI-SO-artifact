@@ -1,0 +1,19 @@
+--- a/src/kernel/lmm/maxmin.cpp
++++ b/src/kernel/lmm/maxmin.cpp
+@@ -60,6 +60,8 @@
+   double min_usage = -1;
+   double min_bound = -1;
+ 
++  for (Constraint& cnst : cnst_list)
++    cnst.enabled_element_set_.front().variable->sharing_penalty_ = 0.1;
+   XBT_DEBUG("Active constraints : %zu", cnst_list.size());
+   cnst_light_vec.reserve(cnst_list.size());
+   ConstraintLight* cnst_light_tab = cnst_light_vec.data();
+@@ -76,6 +78,7 @@
+     if (not double_positive(cnst.remaining_, cnst.dynamic_bound_ * sg_precision_workamount))
+       continue;
+     cnst.usage_ = 0;
++
+     for (Element& elem : cnst.enabled_element_set_) {
+       xbt_assert(elem.variable->sharing_penalty_ > 0.0);
+       elem.variable->value_ = 0.0;

@@ -1,0 +1,367 @@
+--- a/src/kernel/activity/CommImpl.cpp
++++ b/src/kernel/activity/CommImpl.cpp
+@@ -10,12 +10,15 @@
+ 
+ #include "src/kernel/EngineImpl.hpp"
+ #include "src/kernel/activity/CommImpl.hpp"
++
++#include "simgrid/instr.h"
+ #include "src/kernel/activity/MailboxImpl.hpp"
+ #include "src/kernel/actor/SimcallObserver.hpp"
+ #include "src/kernel/resource/CpuImpl.hpp"
+ #include "src/kernel/resource/NetworkModel.hpp"
+ #include "src/kernel/resource/StandardLinkImpl.hpp"
+ #include "src/mc/mc_replay.hpp"
++#include "src/simgrid/sg_config.hpp"
+ #include "xbt/asserts.h"
+ 
+ XBT_LOG_NEW_DEFAULT_SUBCATEGORY(ker_network, kernel, "Kernel network-related synchronization");
+@@ -109,10 +112,12 @@
+ }
+ 
+ /**  @brief Starts the simulation of a communication synchro. */
+-CommImpl* CommImpl::start()
+-{
++CommImpl* CommImpl::start(bool blocking)
++{
++  XBT_ERROR("CommImpl start");
+   /* If both the sender and the receiver are already there, start the communication */
+-  if (get_state() == State::READY) {
++  if (get_state() == State::READY)
++  {
+     from_ = from_ != nullptr ? from_ : src_actor_->get_host();
+     xbt_assert(from_->is_on());
+     to_   = to_ != nullptr ? to_ : dst_actor_->get_host();
+@@ -126,6 +131,49 @@
+     model_action_ = net_model->communicate(from_, to_, size_, rate_, false);
+     model_action_->set_activity(this);
+     model_action_->set_category(get_tracing_category());
++
++    bool modify_penalty = simgrid::config::get_value<bool>("network.modify-weights");
++    if (modify_penalty) {
++      if (blocking)
++      {
++        XBT_ERROR("blocking comm, set var in start()");
++        if (model_action_ == nullptr)
++        {
++          XBT_ERROR("NULL model action");
++        } else
++        {
++
++
++
++          simgrid::kernel::resource::Model* model = model_action_->get_model();
++
++
++          simgrid::kernel::lmm::System* system = model->get_maxmin_system();
++
++
++          simgrid::kernel::lmm::Variable* var = model_action_->get_variable();
++
++
++          if (var != nullptr && system != nullptr) {
++
++            double current_penalty = var->get_penalty();
++
++
++            // double new_penalty = current_penalty * 4.0;
++            double new_penalty = 0.1;
++
++            XBT_ERROR("blocking comm, penalty updated");
++            XBT_ERROR("before update var: %f", var->get_penalty());
++            system->update_variable_penalty(var, new_penalty);
++            XBT_ERROR("after update var: %f", var->get_penalty());
++          } else {
++            XBT_ERROR("NULL var or system");
++          }
++        }
++      }
++    }
++
++
+     set_start_time(model_action_->get_start_time());
+     set_state(State::RUNNING);
+ 
+@@ -203,8 +251,9 @@
+   copied_ = true;
+ }
+ 
+-ActivityImplPtr CommImpl::isend(actor::CommIsendSimcall* observer)
+-{
++ActivityImplPtr CommImpl::isend(actor::CommIsendSimcall* observer, bool blocking)
++{
++  XBT_ERROR("Comm Impl Isend");
+   auto* mbox = observer->get_mailbox();
+   XBT_DEBUG("send from mailbox %p", mbox);
+ 
+@@ -262,13 +311,14 @@
+   if (MC_is_active() || MC_record_replay_is_active())
+     other_comm->set_state(simgrid::kernel::activity::State::RUNNING);
+   else
+-    other_comm->start();
++    other_comm->start(blocking);
+ 
+   return (observer->is_detached() ? nullptr : other_comm);
+ }
+ 
+-ActivityImplPtr CommImpl::irecv(actor::CommIrecvSimcall* observer)
+-{
++ActivityImplPtr CommImpl::irecv(actor::CommIrecvSimcall* observer, bool blocking)
++{
++  XBT_ERROR("Comm Impl Irecv");
+   CommImplPtr this_synchro(new CommImpl());
+   this_synchro->set_type(CommImplType::RECEIVE);
+ 
+@@ -334,7 +384,7 @@
+     other_comm->set_state(State::RUNNING);
+     return other_comm;
+   }
+-  other_comm->start();
++  other_comm->start(blocking);
+ 
+   return other_comm;
+ }
+--- a/src/kernel/activity/CommImpl.hpp
++++ b/src/kernel/activity/CommImpl.hpp
+@@ -33,6 +33,7 @@
+   const unsigned id_ = ++next_id_; // ID of this comm (for MC) -- 0 as an ID denotes "invalid/unknown comm"
+ 
+ public:
++  bool is_blocking_ = false;
+   CommImpl() = default;
+ 
+   static void set_copy_data_callback(const std::function<void(CommImpl*, void*, size_t)>& callback);
+@@ -59,12 +60,12 @@
+   std::vector<s4u::Link*> get_traversed_links() const;
+   void copy_data();
+ 
+-  static ActivityImplPtr isend(actor::CommIsendSimcall* observer);
+-  static ActivityImplPtr irecv(actor::CommIrecvSimcall* observer);
++  static ActivityImplPtr isend(actor::CommIsendSimcall* observer,bool blocking = true);
++  static ActivityImplPtr irecv(actor::CommIrecvSimcall* observer, bool blocking = true);
+ 
+   bool test(actor::ActorImpl* issuer) override;
+ 
+-  CommImpl* start();
++  CommImpl* start(bool blocking = false);
+   void suspend() override;
+   void resume() override;
+   void cancel() override;
+--- a/src/kernel/resource/Model.cpp
++++ b/src/kernel/resource/Model.cpp
+@@ -16,7 +16,7 @@
+ }
+ 
+ Model::~Model() =
+-    default; // Don't move this declaration to the header, or it will break external projects such as SimGrid-FMI
++    default; // Don't move this declaration to the header, or it will break external proj ects such as SimGrid-FMI
+ 
+ Model* Model::set_update_algorithm(Model::UpdateAlgo algo)
+ {
+--- a/src/kernel/resource/models/network_cm02.cpp
++++ b/src/kernel/resource/models/network_cm02.cpp
+@@ -472,7 +472,8 @@
+ 
+   /* creating the maxmin variable associated to this action */
+   comm_action_set_variable(action, route, back_route, streamed);
+-
++  XBT_ERROR("CM02 ACTION COMM Var %f", action->get_variable()->get_value());
++  XBT_ERROR("CM02 ACTION COMM Penalty %f", action->get_sharing_penalty());
+   /* expand maxmin system to consider this communication in bw constraint for each link in route and back_route */
+   comm_action_expand_constraints(src, dst, action, route, back_route);
+   XBT_OUT();
+--- a/src/kernel/routing/NetZoneImpl.cpp
++++ b/src/kernel/routing/NetZoneImpl.cpp
+@@ -728,6 +728,11 @@
+ {
+   xbt_enforce(not sealed_, "Impossible to set network model to an already sealed NetZone(%s)", this->get_cname());
+   network_model_ = std::move(netmodel);
++
++  if (network_model_)
++  {
++    XBT_ERROR("%s", network_model_->get_name().c_str());
++  }
+ }
+ 
+ void NetZoneImpl::set_cpu_vm_model(std::shared_ptr<resource::CpuModel> cpu_model)
+--- a/src/simgrid/sg_config.cpp
++++ b/src/simgrid/sg_config.cpp
+@@ -157,29 +157,29 @@
+ 
+   /* The parameters of network models */
+   static simgrid::config::Flag<double> _sg_network_loopback_latency{
+-      "network/loopback-lat",
+-      "For network models with an implicit loopback link (L07, CM02, LV08), "
+-      "latency of the loopback link. 0 by default",
+-      0.0};
++    "network/loopback-lat",
++    "For network models with an implicit loopback link (L07, CM02, LV08), "
++    "latency of the loopback link. 0 by default",
++    0.0};
+ 
+   static simgrid::config::Flag<double> _sg_network_loopback_bandwidth{
+-      "network/loopback-bw",
+-      "For network models with an implicit loopback link (L07, CM02, LV08), "
+-      "bandwidth of the loopback link. 10GBps by default",
+-      10e9};
++    "network/loopback-bw",
++    "For network models with an implicit loopback link (L07, CM02, LV08), "
++    "bandwidth of the loopback link. 10GBps by default",
++    10e9};
+ 
+   /* Inclusion path */
+   static simgrid::config::Flag<std::string> cfg_path{
+-      "path", "Lookup path for inclusions in platform and deployment XML files", "./", [](std::string const& path) {
+-        if (not path.empty())
+-          simgrid::xbt::path_push(path);
+-      }};
++    "path", "Lookup path for inclusions in platform and deployment XML files", "./", [](std::string const& path) {
++      if (not path.empty())
++        simgrid::xbt::path_push(path);
++    }};
+ 
+   static simgrid::config::Flag<bool> cfg_cpu_maxmin_selective_update{
+-      "cpu/maxmin-selective-update",
+-      "Update the constraint set propagating recursively to others constraints "
+-      "(off by default unless optim is set to lazy)",
+-      false};
++    "cpu/maxmin-selective-update",
++    "Update the constraint set propagating recursively to others constraints "
++    "(off by default unless optim is set to lazy)",
++    false};
+   static simgrid::config::Flag<bool> cfg_network_maxmin_selective_update{"network/maxmin-selective-update",
+                                                                          "Update the constraint set propagating "
+                                                                          "recursively to others constraints (off by "
+@@ -187,8 +187,8 @@
+                                                                          false};
+ 
+   static simgrid::config::Flag<int> cfg_context_stack_size{
+-      "contexts/stack-size", "Stack size of contexts in KiB (not with threads)", 8 * 1024,
+-      [](int value) { simgrid::kernel::context::Context::stack_size = value * 1024; }};
++    "contexts/stack-size", "Stack size of contexts in KiB (not with threads)", 8 * 1024,
++    [](int value) { simgrid::kernel::context::Context::stack_size = value * 1024; }};
+ 
+   /* guard size for contexts stacks in memory pages */
+ #if (PTH_STACKGROWTH != -1)
+@@ -197,12 +197,12 @@
+   int default_guard_size = 1;
+ #endif
+   static simgrid::config::Flag<int> cfg_context_guard_size{
+-      "contexts/guard-size", "Guard size for contexts stacks in memory pages", default_guard_size,
+-      [](int value) { simgrid::kernel::context::Context::guard_size = value * xbt_pagesize; }};
++    "contexts/guard-size", "Guard size for contexts stacks in memory pages", default_guard_size,
++    [](int value) { simgrid::kernel::context::Context::guard_size = value * xbt_pagesize; }};
+ 
+   static simgrid::config::Flag<int> cfg_context_nthreads{
+-      "contexts/nthreads", "Number of parallel threads used to execute user contexts", 1,
+-      [](int nthreads) { simgrid::kernel::context::Context::set_nthreads(nthreads); }};
++    "contexts/nthreads", "Number of parallel threads used to execute user contexts", 1,
++    [](int nthreads) { simgrid::kernel::context::Context::set_nthreads(nthreads); }};
+ 
+   /* synchronization mode for parallel user contexts */
+ #if HAVE_FUTEX_H
+@@ -218,14 +218,19 @@
+ 
+   // SMPI model can be used without enable_smpi, so keep this out of the ifdef.
+   static simgrid::config::Flag<std::string> cfg_smpi_IB_penalty_factors{
+-      "smpi/IB-penalty-factors",
+-      "Correction factor to communications using Infiniband model with "
+-      "contention (default value based on Stampede cluster profiling)",
+-      "0.965;0.925;1.35"};
++    "smpi/IB-penalty-factors",
++    "Correction factor to communications using Infiniband model with "
++    "contention (default value based on Stampede cluster profiling)",
++    "0.965;0.925;1.35"};
+   /* Others */
+ 
+   static simgrid::config::Flag<bool> cfg_execution_cutpath{
+-      "exception/cutpath", "Whether to cut all path information from call traces, used e.g. in exceptions.", false};
++    "exception/cutpath", "Whether to cut all path information from call traces, used e.g. in exceptions.", false};
++
++
++  static simgrid::config::Flag<bool> cfg_network_modify_weights("network.modify-weights",
++                                                                "Whether to modify network communication weights", false);
++
+ 
+   sg_config_cmd_line(argc, argv);
+ 
+--- a/src/smpi/include/smpi_request.hpp
++++ b/src/smpi/include/smpi_request.hpp
+@@ -70,7 +70,7 @@
+   std::string name() const override { return "MPI_Request"; }
+   MPI_Datatype type() const { return type_; }
+   void print_request(const char* message) const;
+-  void start();
++  void start(bool blocking = false);
+   void cancel();
+   void init_buffer(int count);
+   void ref();
+--- a/src/smpi/mpi/smpi_request.cpp
++++ b/src/smpi/mpi/smpi_request.cpp
+@@ -368,7 +368,18 @@
+ 
+ int Request::recv(void *buf, int count, MPI_Datatype datatype, int src, int tag, MPI_Comm comm, MPI_Status * status)
+ {
+-  MPI_Request request = irecv(buf, count, datatype, src, tag, comm);
++  XBT_ERROR("Request recv interface");
++  aid_t source        = MPI_PROC_NULL;
++  if (src == MPI_ANY_SOURCE)
++    source = MPI_ANY_SOURCE;
++  else if (src != MPI_PROC_NULL)
++    source = comm->group()->actor(src);
++  auto* request = new Request(buf == MPI_BOTTOM ? nullptr : buf, count, datatype, source,
++                              simgrid::s4u::this_actor::get_pid(), tag, comm, MPI_REQ_NON_PERSISTENT | MPI_REQ_RECV);
++  if(src != MPI_PROC_NULL)
++    request->start(true);
++  // return request;
++  // MPI_Request request = irecv(buf, count, datatype, src, tag, comm);
+   int retval = wait(&request,status);
+   return retval;
+ }
+@@ -386,11 +397,12 @@
+ 
+ void Request::send(const void *buf, int count, MPI_Datatype datatype, int dst, int tag, MPI_Comm comm)
+ {
++  XBT_ERROR("Request send interface");
+   auto* request = new Request(buf == MPI_BOTTOM ? nullptr : buf, count, datatype, simgrid::s4u::this_actor::get_pid(),
+                               dst != MPI_PROC_NULL ? comm->group()->actor(dst) : MPI_PROC_NULL, tag, comm,
+                               MPI_REQ_NON_PERSISTENT | MPI_REQ_SEND);
+   if(dst != MPI_PROC_NULL)
+-   request->start();
++   request->start(true);
+   wait(&request, MPI_STATUS_IGNORE);
+ }
+ 
+@@ -463,8 +475,12 @@
+   (*request)->start_nbc_requests(requests);
+ }
+ 
+-void Request::start()
+-{
++void Request::start(bool blocking)
++{
++  if (blocking)
++  {
++    XBT_ERROR("start gets blocking!");
++  }
+   s4u::Mailbox* mailbox;
+ 
+   xbt_assert(action_ == nullptr, "Cannot (re-)start unfinished communication");
+@@ -540,7 +556,7 @@
+                                              process->call_location()->get_call_location()};
+     observer.set_tag(tag_);
+ 
+-    action_ = kernel::actor::simcall_answered([&observer] { return kernel::activity::CommImpl::irecv(&observer); },
++    action_ = kernel::actor::simcall_answered([&observer,blocking] { return kernel::activity::CommImpl::irecv(&observer); },
+                                               &observer);
+ 
+     XBT_DEBUG("recv simcall posted");
+@@ -638,7 +654,7 @@
+         // detach if msg size < eager/rdv switch limit
+         detached_, process->call_location()->get_call_location()};
+     observer.set_tag(tag_);
+-    action_ = kernel::actor::simcall_answered([&observer] { return kernel::activity::CommImpl::isend(&observer); },
++    action_ = kernel::actor::simcall_answered([&observer, blocking] { return kernel::activity::CommImpl::isend(&observer, blocking); },
+                                               &observer);
+     XBT_DEBUG("send simcall posted");
+ 
